@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Optional
 import logging
 import unicodedata
 
@@ -21,7 +21,8 @@ from raw_text2structure_text import convert_business_plan_to_chunks
 from make_vector_chunk import build_vector_chunks
 from models.embeddings import load_model, embed
 from repository.postgres import get_connection, disconnect, insert_data
-import json
+import json, re
+
 
 # 로깅 설정
 logging.basicConfig(
@@ -30,6 +31,23 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+def extract_biz_no_from_filename(filename: str) -> Optional[str]:
+    """
+    파일명에 포함된 사업자번호(10자리)를 추출.
+    예) "사업계획서_810-86-02715_자취남.pdf" -> "8108602715"
+        "8108602715_사업계획서.hwp" -> "8108602715"
+    """
+    # 1) 하이픈 포함 형태(3-2-5) 우선 매칭
+    m = re.search(r'(?<!\d)(\d{3})\s*-\s*(\d{2})\s*-\s*(\d{5})(?!\d)', filename)
+    if m:
+        return ''.join(m.groups())  # 10자리로 정규화
+
+    # 2) 순수 10자리 매칭
+    m = re.search(r'(?<!\d)(\d{10})(?!\d)', filename)
+    if m:
+        return m.group(1)
+
+    return None
 
 def print_non_business_plan_files(base_dir: str) -> None:
     """
@@ -317,10 +335,17 @@ def run_pipeline(
 
             plan_name = file_path.stem
 
+            biz_no = extract_biz_no_from_filename(file_path.name)
+
+            if not biz_no:
+                logger.warning(f"파일명에서 사업자번호를 찾지 못했습니다: {file_path.name}")
+                continue
+            else:
+                logger.info(f"추출된 사업자번호: {biz_no}")
+
             try:
                 # 1. PDF 확보
                 pdf_path = ensure_pdf(file_path, pdf_dir)
-
 
                 # 2. HTML 변환
                 html_path = convert_pdf_to_html(pdf_path, html_dir)
@@ -338,6 +363,10 @@ def run_pipeline(
 
                 # 5. 벡터 DB용 문서 생성
                 structured_chunks = build_vector_chunks(chunks, company_name)
+
+                if biz_no:
+                    for ch in structured_chunks:
+                        ch["metadata"]["biz_no"] = biz_no
 
                 # 6. 사업계획서별 파일 저장
                 save_chunks_per_business_plan(
@@ -393,8 +422,8 @@ if __name__ == "__main__":
 
     try:
         chunks = run_pipeline(
-            business_plan_dir=r"C:\workspace\fncsp_rag\extractors\사업계획서",
-            work_dir=r"C:\workspace\fncsp_rag\extractors",
+            business_plan_dir=r"C:\workspace\fncsp_extractor\extractors\사업계획서",
+            work_dir=r"C:\workspace\fncsp_extractor\extractors",
         )
 
     except Exception as e:

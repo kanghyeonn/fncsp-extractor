@@ -41,11 +41,19 @@ def insert_data(conn, model, doc):
             cur.execute(
                 """
                 INSERT INTO business_plan_embeddings
-                    (id, company, section, doc_type, content, embedding, metadata)
-                VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING
+                (id,
+                 biz_no,
+                 company,
+                 section,
+                 doc_type,
+                 content,
+                 embedding,
+                 metadata)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING
                 """,
                 (
                     d["id"],
+                    meta.get("biz_no"),
                     meta.get("company"),
                     meta.get("section"),
                     meta.get("doc_type"),
